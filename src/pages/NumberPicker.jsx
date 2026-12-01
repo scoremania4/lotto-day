@@ -10,6 +10,7 @@ import { saveNumbers, getFixedNumbers, setFixedNumbers, getEnabledPatterns, getW
 import QrScanner from '../components/QrScanner'
 import { parseQR, readQrFromFile } from '../utils/qr'
 import { TICKET_MODES, ticketPool, pickFromTicket } from '../algorithms/ticketPick'
+import { showInterstitial } from '../utils/interstitial'
 
 const MAX_FIXED = 3
 const plain = (s) => s.replace(/[\p{Extended_Pictographic}️‍]/gu, '').replace(/\s+/g, ' ').trim()
@@ -99,8 +100,15 @@ export default function NumberPicker({ showToast }) {
   const loadTicket = (text) => {
     const res = text && parseQR(text, currentRound, true)
     if (!res?.games.length) { showToast('로또 용지 QR을 찾지 못했어요. 다시 해 주세요'); return false }
-    setTicket({ ...res, pool: ticketPool(res.games) })
+    setTicket({ ...res, pool: ticketPool(res.games), adSeen: false })
     return true
+  }
+
+  // 용지 하나당 광고 한 편: 첫 결과를 보여 주기 직전에만
+  const adOnce = async () => {
+    if (ticket.adSeen) return
+    await showInterstitial()
+    setTicket(t => ({ ...t, adSeen: true }))
   }
 
   const handlePhoto = async (e) => {
@@ -118,14 +126,16 @@ export default function NumberPicker({ showToast }) {
     }, ALL_DRAWS)
   }
 
-  const handleTicketOne = () => {
+  const handleTicketOne = async () => {
+    await adOnce()
     const mode = TICKET_MODES.find(m => m.id === modeId)
     setSelected(ticketLine())
     setShowTicket(false)
     setNote(`내 용지 번호로 골랐어요 (${mode.title}). 바꾸고 싶은 번호는 눌러보세요.`)
   }
 
-  const handleTicketFive = () => {
+  const handleTicketFive = async () => {
+    await adOnce()
     setMultiGames(Array.from({ length: 5 }, ticketLine))
     setShowTicket(false)
     setShowMulti(true)
