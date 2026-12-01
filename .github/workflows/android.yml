@@ -36,6 +36,7 @@ jobs:
         env:
           CI: 'true'
           VITE_ADMOB_BANNER_ID_ANDROID: ${{ inputs.test_ads == false && 'ca-app-pub-4585942709213819/4053413073' || '' }}
+          VITE_ADMOB_INTERSTITIAL_ID_ANDROID: ${{ inputs.test_ads == false && 'ca-app-pub-4585942709213819/8342766007' || '' }} # 내 용지로 추천받기 전면 광고
       - run: npx cap sync android
       - name: 서명 키 풀기
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/upload.jks"
