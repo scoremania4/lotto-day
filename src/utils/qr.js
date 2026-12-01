@@ -22,3 +22,20 @@ export function parseQR(text, fallbackRound, strict = false) {
   }
   return { round, games }
 }
+
+// 앨범에서 고른 용지 사진에서 QR 글자를 읽음. 못 찾으면 null
+// 큰 사진은 QR이 작게 찍혀도 읽히도록 몇 가지 크기로 줄여 가며 시도
+export async function readQrFromFile(file) {
+  const { default: jsQR } = await import('jsqr')
+  const bmp = await createImageBitmap(file)
+  const c = document.createElement('canvas')
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  for (const w of [1200, 800, 1600, bmp.width]) {
+    const s = Math.min(1, w / bmp.width)
+    c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s)
+    ctx.drawImage(bmp, 0, 0, c.width, c.height)
+    const code = jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'attemptBoth' })
+    if (code?.data) return code.data
+  }
+  return null
+}

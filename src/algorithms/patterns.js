@@ -532,14 +532,16 @@ export function generateRecommendation({
   frequencyMap = {},
   cooccurrenceMatrix = {},
   count = 6,
+  allowed = null, // 이 번호들 안에서만 고름 (내 용지 추천). null 이면 1~45 전체
 }) {
   const needed = count - selected.length;
   if (needed <= 0) return [...selected].sort((a, b) => a - b);
-  
+  const ok = n => !selected.includes(n) && (!allowed || allowed.includes(n));
+
   // 모든 후보 번호에 점수 부여
   const scores = {};
   for (let i = 1; i <= 45; i++) {
-    if (!selected.includes(i)) scores[i] = 0;
+    if (ok(i)) scores[i] = 0;
   }
   
   const patternFunctions = {
@@ -616,7 +618,8 @@ export function generateRecommendation({
   
   // 결과가 부족할 경우 랜덤 보충
   while (result.length < count) {
-    const remaining = Array.from({ length: 45 }, (_, i) => i + 1).filter(n => !result.includes(n));
+    const remaining = Array.from({ length: 45 }, (_, i) => i + 1).filter(n => !result.includes(n) && (!allowed || allowed.includes(n)));
+    if (!remaining.length) break;
     const pick = remaining[Math.floor(Math.random() * remaining.length)];
     result.push(pick);
   }

@@ -7,6 +7,9 @@ import { PATTERNS, generateRecommendation, generateBubbleMessage, analyzeBalance
 import { ALL_DRAWS, RECENT_RESULTS, getPrevWinningNumbers, calculateFrequency, buildCooccurrenceMatrix } from '../data/lottoHistory'
 import { estimateCurrentRound, getNextDrawDate, formatDate, shareNumbers } from '../utils/helpers'
 import { saveNumbers, getFixedNumbers, setFixedNumbers, getEnabledPatterns, getWeights } from '../utils/storage'
+import QrScanner from '../components/QrScanner'
+import { parseQR, readQrFromFile } from '../utils/qr'
+import { TICKET_MODES, ticketPool, pickFromTicket } from '../algorithms/ticketPick'
 
 const MAX_FIXED = 3
 const plain = (s) => s.replace(/[\p{Extended_Pictographic}️‍]/gu, '').replace(/\s+/g, ' ').trim()
@@ -23,6 +26,11 @@ export default function NumberPicker({ showToast }) {
   const [layers, setLayers] = useState(navState?.layers ?? 0)
   const [hidden, setHidden] = useState([])
   const [fixedList, setFixedList] = useState(getFixedNumbers())
+  const [showTicket, setShowTicket] = useState(false)
+  const [ticket, setTicket] = useState(null) // { round, games, pool }
+  const [modeId, setModeId] = useState('r5')
+  const [scanning, setScanning] = useState(false)
+  const [ticketLink, setTicketLink] = useState('')
 
   const recentDraws = ALL_DRAWS.slice(-3).reverse() // 0 = 지난주
   const under = recentDraws.slice(0, layers).map((d, i) => hidden.includes(i) ? null : { draw: d, layer: LAYERS[i] })
@@ -84,6 +92,42 @@ export default function NumberPicker({ showToast }) {
 
   const handleFive = () => {
     setMultiGames(Array.from({ length: 5 }, () => recommend([...fixedList])))
+    setShowMulti(true)
+  }
+
+  // 내 용지로 추천받기 — QR 글자 → 용지 번호
+  const loadTicket = (text) => {
+    const res = text && parseQR(text, currentRound, true)
+    if (!res?.games.length) { showToast('로또 용지 QR을 찾지 못했어요. 다시 해 주세요'); return false }
+    setTicket({ ...res, pool: ticketPool(res.games) })
+    return true
+  }
+
+  const handlePhoto = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try { loadTicket(await readQrFromFile(file)) }
+    catch { showToast('사진을 읽지 못했어요. QR이 잘 보이게 찍은 사진을 골라주세요') }
+  }
+
+  const ticketLine = () => {
+    const mode = TICKET_MODES.find(m => m.id === modeId)
+    return pickFromTicket(ticket.pool, mode, {
+      enabledPatterns, weights, prevWinning, roundNumber: currentRound, drawDate, frequencyMap, cooccurrenceMatrix,
+    }, ALL_DRAWS)
+  }
+
+  const handleTicketOne = () => {
+    const mode = TICKET_MODES.find(m => m.id === modeId)
+    setSelected(ticketLine())
+    setShowTicket(false)
+    setNote(`내 용지 번호로 골랐어요 (${mode.title}). 바꾸고 싶은 번호는 눌러보세요.`)
+  }
+
+  const handleTicketFive = () => {
+    setMultiGames(Array.from({ length: 5 }, ticketLine))
+    setShowTicket(false)
     setShowMulti(true)
   }
 
@@ -243,6 +287,9 @@ export default function NumberPicker({ showToast }) {
         <button className="btn btn-secondary" onClick={handleFive} disabled={isFixMode}>
           <Icon name="stack" size={20} /> 다섯 줄 한 번에 받기
         </button>
+        <button className="btn btn-secondary" onClick={() => setShowTicket(true)} disabled={isFixMode}>
+          <Icon name="qr" size={20} /> 내 용지로 추천받기
+        </button>
         <button className="text-link" style={{ justifySelf: 'center' }} onClick={() => setShowPatterns(true)}>
           자동 번호는 이렇게 골라요
         </button>
@@ -278,6 +325,83 @@ export default function NumberPicker({ showToast }) {
             <Icon name="bookmark" /> 다섯 줄 모두 담기
           </button>
         </Sheet>
+      )}
+
+      {showTicket && (
+        <Sheet title="내 용지로 추천받기" onClose={() => setShowTicket(false)}>
+          {!ticket ? (
+            <>
+              <p className="section-subtitle">자동으로 산 용지의 QR을 찍으면, 용지에 있는 번호로 새 줄을 만들어 드려요.</p>
+              <div style={{ display: 'grid', gap: 'var(--space-sm)' }}>
+                <button className="btn btn-primary btn-lg btn-full" onClick={() => setScanning(true)}>
+                  <Icon name="qr" size={22} /> 카메라로 QR 찍기
+                </button>
+                <label className="btn btn-secondary btn-full" style={{ cursor: 'pointer' }}>
+                  앨범에서 용지 사진 고르기
+                  <input type="file" accept="image/*" hidden onChange={handlePhoto} />
+                </label>
+              </div>
+              <details className="manual-qr">
+                <summary>카메라가 안 되면 링크를 붙여넣기</summary>
+                <input className="input" type="url" inputMode="url" placeholder="m.dhlottery.co.kr/?v=…"
+                  value={ticketLink} onChange={e => setTicketLink(e.target.value)} />
+                <button className="btn btn-secondary btn-full" style={{ marginTop: 'var(--space-sm)' }} onClick={() => loadTicket(ticketLink.trim())}>
+                  불러오기
+                </button>
+              </details>
+            </>
+          ) : (
+            <>
+              <div className="setting-row" style={{ marginBottom: 'var(--space-sm)' }}>
+                <span className="eyebrow">제 {ticket.round}회 용지 · {ticket.games.length}줄 · 번호 {ticket.pool.length}개</span>
+                <button className="text-link" style={{ padding: 0 }} onClick={() => setTicket(null)}>다른 용지</button>
+              </div>
+              <div className="ball-row" style={{ gap: 4, flexWrap: 'wrap', marginBottom: 'var(--space-lg)' }}>
+                {ticket.pool.map(n => <LottoBall key={n} number={n} size="sm" />)}
+              </div>
+
+              <div role="radiogroup" aria-label="고르는 방법" style={{ display: 'grid', gap: 6, marginBottom: 'var(--space-md)' }}>
+                {TICKET_MODES.map(m => (
+                  <button key={m.id} role="radio" aria-checked={modeId === m.id} onClick={() => setModeId(m.id)}
+                    className="card-inset"
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', textAlign: 'left', cursor: 'pointer', width: '100%',
+                      border: `2px solid ${modeId === m.id ? 'var(--accent)' : 'transparent'}`,
+                    }}>
+                    <span className="chip" style={{ minWidth: 52, justifyContent: 'center' }}>{m.rank ? `${m.rank} 기준` : '제외'}</span>
+                    <span style={{ flex: 1 }}>
+                      <span style={{ fontWeight: 700, display: 'block' }}>{m.title}</span>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--ink-3)' }}>{m.desc}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--ink-3)', marginBottom: 'var(--space-md)' }}>
+                등수는 맞힌 개수에 따른 로또 규칙을 알려 드리는 이름이에요. 재미로 조합하는 기능이고, 당첨을 보장하지 않아요.
+              </p>
+              <div style={{ display: 'grid', gap: 'var(--space-sm)' }}>
+                <button className="btn btn-primary btn-lg btn-full" onClick={handleTicketOne}>
+                  <Icon name="sparkle" /> 한 줄 받기
+                </button>
+                <button className="btn btn-secondary btn-full" onClick={handleTicketFive}>
+                  <Icon name="stack" size={20} /> 다섯 줄 받기
+                </button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {scanning && (
+        <QrScanner
+          onClose={() => setScanning(false)}
+          onScan={(text) => {
+            if (!parseQR(text, currentRound, true).games.length) return false // 용지 QR이 아니면 계속 찍게 둠
+            loadTicket(text)
+            setScanning(false)
+            return true
+          }}
+        />
       )}
 
       {showPatterns && (
